@@ -372,7 +372,7 @@ class HookProjectInstallTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             data = json.loads(result.stdout.decode("utf-8"))
             context = data["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("bla-bla-bla-workflow-v5.1", context)
+            self.assertIn("bla-bla-bla-workflow-v6", context)
             negative = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 + 2?"}).encode("utf-8")
             result2 = subprocess.run(
                 command,

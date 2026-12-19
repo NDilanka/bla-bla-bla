@@ -373,12 +373,25 @@ REQUIRED_ITEM_STATUSES = {"present", "unknown", "unknown_if_mentioned"}
 CONFLICT_STATUSES = {"disclosed", "resolved", "unresolved"}
 NEGATIVE_CLAIM_STATUSES = {"sourced", "unknown", "unknown_if_mentioned"}
 _UNKNOWN_RE = re.compile(
-    r"unknown|unconfirmed|unverified"
-    r"|not (?:stated|specified|provided|given|known|established|confirmed|shown|in the sources)"
-    r"|not (?:yet )?(?:approved|guaranteed)"
-    r"|(?:did|does|has|have|had) not (?:yet )?(?:approve|confirm|set|state|specify|provide|decide|guarantee)"
-    r"|(?:sources?|notice|ledger|documents?|records?) (?:do|does) not (?:say|state|show|list|mention|give|include)"
-    r"|could not (?:confirm|verify|establish)|cannot (?:confirm|verify|establish)",
+    r"unknown|unconfirmed|unverified|unclear|unavailable|unassigned"
+    r"|not (?:stated|specified|provided|given|known|established|confirmed|shown|in the sources|available|determined|decided|selected|finalized|settled)"
+    r"|not (?:yet )?(?:been )?(?:approved|guaranteed|confirmed|decided|determined|selected|finalized|set|assigned|booked|scheduled)"
+    r"|(?:did|does|has|have|had) not (?:yet )?(?:approve|confirm|set|state|specify|provide|decide|guarantee|select|determine|establish)"
+    r"|(?:sources?|files?|notes?|notice|ledger|documents?|records?) (?:do|does) not (?:say|state|show|list|mention|give|include|specify|establish)"
+    r"|\bno (?:evidence|information|mention|indication|confirmation)\b"
+    r"|could not (?:confirm|verify|establish)|cannot (?:confirm|verify|establish)"
+    r"|(?:still )?pending|to be (?:confirmed|determined|decided|finalized|arranged)",
+    re.IGNORECASE,
+)
+_OVERREACH_EXIST_RE = re.compile(
+    r"\bno\s+(?:approved\s+)?[a-z][a-z0-9 -]{0,35}\s+(?:applies|exists?|covers?|is on file|are on file)\b"
+    r"|\b(?:does|do) not exist\b",
+    re.IGNORECASE,
+)
+_OVERREACH_ABSENCE_RE = re.compile(
+    r"\b(?:there (?:is|are) no|has no|have no)\s+"
+    r"(?!(?:evidence|information|record|mention|indication|source|data|confirmation|approval|approved|confirmed|stated|specified|established|known|selected|guaranteed|figure|amount|total|detail)\b)"
+    r"[a-z][a-z0-9 -]{0,40}\b",
     re.IGNORECASE,
 )
 _CONFLICT_RE = re.compile(
@@ -392,12 +405,17 @@ _RESOLUTION_RE = re.compile(
 )
 _INTERNAL_NOTE_PATTERNS = (
     ("source_id_marker", re.compile(r"\[(?:S|C|D|E|R)\d+\]|\b(?:source|decision|evidence|candidate)\[\d+\]")),
-    ("placeholder", re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b|\[(?:insert|placeholder)[^\]]*\]|\{\{[^}]*\}\}", re.IGNORECASE)),
+    ("placeholder", re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b|\[(?:insert|placeholder)[^\]]*\]|\{\{[^}]*\}\}|<!--[\s\S]*?-->", re.IGNORECASE)),
     ("process_note", re.compile(
-        r"\b(?:rubric|scorer|blind review|internal note|reviewer note|evidence map|evidence trace|private brief|bla-bla-bla)\b|editor[’']?s note|\(not for [a-z ]+\)",
+        r"\b(?:rubric|scorer|blind review|internal note|reviewer note|evidence map|evidence trace|private brief|bla-bla-bla|self[- ]check|final artifact check|evidence-to-decision|pre-delivery check|internal only)\b"
+        r"|\[Workflow:\s*[^\]]+\]|editor[’']?s note|\(not for [a-z ]+\)",
         re.IGNORECASE,
     )),
 )
+_INLINE_MD_RE = re.compile(r"\*\*|__|(?<!`)`(?!`)")
+_NUMERIC_TERM_RE = re.compile(r"^([$€£])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$")
+_TIME_TERM_RE = re.compile(r"^\d{1,2}:\d{2}$")
+_TABLE_SEP_RE = re.compile(r"^[\s|:-]+$")
 
 
 def _terms_for(entry: Dict[str, Any]) -> Optional[List[str]]:
@@ -452,9 +470,83 @@ def _coverage_issues(data: Dict[str, Any], sources_by_id: Dict[str, Dict[str, st
     return issues
 
 
+def _normalize_match_text(value: str) -> str:
+    cleaned = _INLINE_MD_RE.sub("", value)
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def _term_pattern(term: str) -> re.Pattern[str]:
+    norm = _normalize_match_text(term)
+    num = _NUMERIC_TERM_RE.match(norm)
+    if num:
+        currency, digits, frac = num.groups()
+        plain = digits.replace(",", "")
+        if len(plain) > 3:
+            groups = []
+            rem = plain
+            while len(rem) > 3:
+                groups.append(rem[-3:])
+                rem = rem[:-3]
+            groups.append(rem)
+            int_pat = ",?".join(reversed(groups))
+        else:
+            int_pat = re.escape(plain)
+        cur_pat = re.escape(currency) if currency else ""
+        if frac is None or set(frac) == {"0"}:
+            frac_pat = r"(?:\.0+)?"
+            right_bound = r"(?!\d|:\d\d|\.[1-9]|\.\d[1-9])"
+        else:
+            frac_pat = r"\." + re.escape(frac) + r"0*"
+            right_bound = r"(?!\d)"
+        left_bound = r"(?<!\d)" if not currency else ""
+        return re.compile(left_bound + cur_pat + int_pat + frac_pat + right_bound)
+    if _TIME_TERM_RE.match(norm):
+        return re.compile(r"(?<!\d)" + re.escape(norm) + r"(?!\d)")
+    parts = [re.escape(piece) for piece in norm.split(" ")]
+    body = r"\s+".join(parts)
+    prefix = r"(?<!\d)" if norm and norm[0].isdigit() else ""
+    suffix = r"(?!\d)" if norm and norm[-1].isdigit() else ""
+    return re.compile(prefix + body + suffix)
+
+
+def _term_matches(haystack_norm: str, term: str) -> bool:
+    return bool(_term_pattern(term).search(haystack_norm))
+
+
 def _mentioning(sentences: List[str], terms: List[str]) -> List[str]:
-    lowered = [term.lower() for term in terms]
-    return [sentence for sentence in sentences if any(term in sentence.lower() for term in lowered)]
+    patterns = [_term_pattern(term) for term in terms]
+    return [sentence for sentence in sentences if any(p.search(_normalize_match_text(sentence)) for p in patterns)]
+
+
+def _mentioning_all(sentences: List[str], terms: List[str]) -> List[str]:
+    patterns = [_term_pattern(term) for term in terms]
+    return [sentence for sentence in sentences if all(p.search(_normalize_match_text(sentence)) for p in patterns)]
+
+
+def _clause_mentions_term(clause_norm: str, terms: List[str]) -> bool:
+    if any(_term_matches(clause_norm, term) for term in terms):
+        return True
+    words = [w for term in terms for w in re.findall(r"[a-z]{4,}", _normalize_match_text(term))]
+    return any(w in clause_norm for w in words)
+
+
+def _has_overreach_negation(sentence: str, terms: List[str]) -> bool:
+    norm = _normalize_match_text(sentence)
+    for clause in re.split(r"[;:]|\s+-{2,}\s+", norm):
+        if not clause.strip() or not _clause_mentions_term(clause, terms):
+            continue
+        for match in _OVERREACH_EXIST_RE.finditer(clause):
+            before = clause[: match.start()]
+            if re.search(r"\b(?:whether|if)\b", before):
+                continue
+            return True
+        if _OVERREACH_ABSENCE_RE.search(clause):
+            return True
+    return False
+
+
+def _is_unknown_statement(sentence: str, terms: List[str]) -> bool:
+    return bool(_UNKNOWN_RE.search(sentence)) and not _has_overreach_negation(sentence, terms)
 
 
 def _copy_text(text: str, note_heading: Optional[str]) -> str:
@@ -484,8 +576,12 @@ def validate_artifact(text: str, data: Dict[str, Any]) -> List[Dict[str, Any]]:
         if count:
             issues.append({"code": "internal_note_" + code, "count": count})
     sentences = [part for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
-    claims = [part for part in sentences if not part.lstrip().startswith("#")]
-    lowered_text = text.lower()
+    claims = [
+        part
+        for part in sentences
+        if not part.lstrip().startswith("#") and not _TABLE_SEP_RE.match(part.strip())
+    ]
+    normalized_text = _normalize_match_text(text)
     for key, label in (("required_items", "required_item"), ("conflicts", "conflict"), ("negative_claims", "negative_claim")):
         entries = data.get(key)
         if not isinstance(entries, list):
@@ -499,24 +595,24 @@ def validate_artifact(text: str, data: Dict[str, Any]) -> List[Dict[str, Any]]:
             status = (_text(entry.get("status")) or "").lower()
             ref = "%s[%d]" % (label, index)
             if key == "required_items" and status == "present":
-                if any(term.lower() not in lowered_text for term in terms):
+                if any(not _term_matches(normalized_text, term) for term in terms):
                     issues.append({"code": "required_term_missing", "item": ref})
             elif key in ("required_items", "negative_claims") and status == "unknown_if_mentioned":
-                found = _mentioning(claims, terms)
-                if any(not _UNKNOWN_RE.search(sentence) for sentence in found):
+                found = _mentioning_all(claims, terms)
+                if any(not _is_unknown_statement(sentence, terms) for sentence in found):
                     issues.append({"code": label + "_asserted", "item": ref})
             elif key in ("required_items", "negative_claims") and status == "unknown":
-                found = _mentioning(claims, terms)
+                found = _mentioning_all(claims, terms)
                 if not found:
                     issues.append({"code": label + "_not_disclosed", "item": ref})
-                elif any(not _UNKNOWN_RE.search(sentence) for sentence in found):
+                elif any(not _is_unknown_statement(sentence, terms) for sentence in found):
                     issues.append({"code": label + "_asserted", "item": ref})
             elif key == "conflicts" and status == "unresolved":
-                if any(term.lower() in lowered_text for term in terms):
+                if any(_term_matches(normalized_text, term) for term in terms):
                     issues.append({"code": "conflict_term_in_copy", "item": ref})
             elif key == "conflicts" and status == "disclosed":
                 found = _mentioning(claims, terms)
-                if any(term.lower() not in lowered_text for term in terms):
+                if any(not _term_matches(normalized_text, term) for term in terms):
                     issues.append({"code": "conflict_term_missing", "item": ref})
                 elif not any(_CONFLICT_RE.search(sentence) for sentence in found):
                     issues.append({"code": "conflict_not_disclosed", "item": ref})

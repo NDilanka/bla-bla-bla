@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adversarial offline checks for shared-core sync in the v5 installer."""
+"""Adversarial offline checks for shared-core sync in the v6 installer."""
 import hashlib
 import json
 import shutil
@@ -76,12 +76,12 @@ class InstallerSharedCoreSyncTests(unittest.TestCase):
 
     def test_drifted_package_is_refused_before_any_target_write(self):
         cases = {
-            "skill-core": ("SKILL.md", "INVENTORY FIRST", "INVENTORY LATER"),
-            "core-file": ("core/workflow.md", "INVENTORY FIRST", "INVENTORY LATER"),
-            "hook-context": ("hooks/bla-bla-bla-prompt.py", "INVENTORY FIRST", "INVENTORY LATER"),
+            "skill-core": ("SKILL.md", "SCOPE AND MODE", "SCOPE LATER"),
+            "core-file": ("core/workflow.md", "SCOPE AND MODE", "SCOPE LATER"),
+            "hook-context": ("hooks/bla-bla-bla-prompt.py", "SCOPE AND MODE", "SCOPE LATER"),
             "hook-version": (
                 "hooks/bla-bla-bla-prompt.py",
-                'WORKFLOW_VERSION = "bla-bla-bla-workflow-v5.1"',
+                'WORKFLOW_VERSION = "bla-bla-bla-workflow-v6"',
                 'WORKFLOW_VERSION = "bla-bla-bla-workflow-v9"',
             ),
             "hook-hash": (

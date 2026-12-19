@@ -174,7 +174,7 @@ class CreationIntentRoutingTests(unittest.TestCase):
                 data = json.loads(result.stdout.decode("utf-8"))
                 self.assertEqual(data["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
                 context = data["hookSpecificOutput"]["additionalContext"]
-                self.assertIn("bla-bla-bla-workflow-v5.1", context)
+                self.assertIn("bla-bla-bla-workflow-v6", context)
                 self.assertNotIn(prompt, result.stdout.decode("utf-8"))
             self.assertEqual(list(Path(cwd).iterdir()), [])
 

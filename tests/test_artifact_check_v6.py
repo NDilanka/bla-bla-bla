@@ -316,5 +316,99 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["status"], "invalid_input")
 
 
+class V6ImprovedCheckTests(unittest.TestCase):
+    def test_digit_boundary_catches_omitted_number_despite_time_or_larger_number(self):
+        trace = base_trace()
+        trace["required_items"] = [{"id": "cap", "terms": ["15"], "status": "present", "evidence": ["S1"]}]
+        # 15:00 and $150 and 2015 must NOT satisfy capacity "15"
+        text = "The room must be vacated by 15:00. Budget from 2015 was $150.\n"
+        self.assertIn("required_term_missing", codes(ve.validate_artifact(text, trace)))
+        self.assertEqual(ve.validate_artifact(text + "Room capacity is 15 people.\n", trace), [])
+
+    def test_numeric_and_currency_equivalence_avoids_false_alarms(self):
+        trace = base_trace()
+        trace["required_items"] = [
+            {"id": "fee", "terms": ["$15"], "status": "present", "evidence": ["S2"]},
+            {"id": "total", "terms": ["2,650"], "status": "present", "evidence": ["S1"]},
+        ]
+        # Equivalent formatting ($15.00 and 2650) and markdown bolding should pass
+        text = "The fee is **$15.00** and the confirmed total is `2650`.\n"
+        self.assertEqual(ve.validate_artifact(text, trace), [])
+        # Wrong decimal ($15.50) must still fail
+        bad = "The fee is **$15.50** and the confirmed total is `2650`.\n"
+        self.assertIn("required_term_missing", codes(ve.validate_artifact(bad, trace)))
+
+    def test_date_term_ending_in_digit_does_not_match_longer_day(self):
+        trace = base_trace()
+        trace["required_items"] = [{"id": "d", "terms": ["March 3"], "status": "present", "evidence": ["S2"]}]
+        self.assertIn("required_term_missing", codes(ve.validate_artifact("Deadline is March 31.\n", trace)))
+        self.assertEqual(ve.validate_artifact("Notice date is March 3.\n", trace), [])
+
+    def test_multi_term_unknown_avoids_unrelated_single_term_collision(self):
+        trace = base_trace()
+        trace["required_items"] = [
+            {"id": "match", "terms": ["matching", "2,000"], "status": "unknown_if_mentioned"},
+        ]
+        # Unrelated sentence with "2,000" only should NOT falsely trigger
+        clean = "Last year's unrelated budget was $2,000.\n"
+        self.assertEqual(ve.validate_artifact(clean, trace), [])
+        # Sentence with both terms and no unknown wording MUST trigger
+        bad = "The matching contribution of $2,000 covers supplies.\n"
+        self.assertIn("required_item_asserted", codes(ve.validate_artifact(bad, trace)))
+        # Sentence with both terms and pending/not approved wording passes
+        ok = "A matching contribution of $2,000 is pending and not yet approved.\n"
+        self.assertEqual(ve.validate_artifact(ok, trace), [])
+
+    def test_overreach_negation_inside_unconfirmed_sentence_is_caught(self):
+        trace = base_trace()
+        trace["required_items"] = [{"id": "fund", "terms": ["funding"], "status": "unknown"}]
+        # Mixed "Unconfirmed:" label + bare factual negation overreach must be caught
+        bad = "- **Unconfirmed funding total:** No approved funding source covers the $5,050 total.\n"
+        self.assertIn("required_item_asserted", codes(ve.validate_artifact(bad, trace)))
+        # Clean unknown wording passes
+        ok = "- **Unconfirmed funding total:** Confirmed funding is not stated in the sources.\n"
+        self.assertEqual(ve.validate_artifact(ok, trace), [])
+
+    def test_overreach_nonexistence_in_unknown_negative_is_caught_while_clean_passes(self):
+        trace = base_trace()
+        trace["negative_claims"] = [{"id": "rec", "terms": ["delivery"], "status": "unknown_if_mentioned"}]
+        bad1 = "Unconfirmed: no delivery receipts exist yet.\n"
+        bad2 = "No vendor is selected, so the clinic has no delivery process yet.\n"
+        self.assertIn("negative_claim_asserted", codes(ve.validate_artifact(bad1, trace)))
+        self.assertIn("negative_claim_asserted", codes(ve.validate_artifact(bad2, trace)))
+        # Clean phrasings must NOT falsely trigger
+        for clean in (
+            "Whether delivery receipts exist is unknown.\n",
+            "There is no evidence about delivery records in the supplied files.\n",
+            "Delivery tracking is not yet decided because no vendor has been selected.\n",
+            "There is no after-hours staff coverage; delivery tracking is unknown.\n",
+        ):
+            with self.subTest(clean=clean):
+                self.assertEqual(ve.validate_artifact(clean, trace), [])
+
+    def test_expanded_uncertainty_phrasings_pass_without_false_alarm(self):
+        trace = base_trace()
+        trace["required_items"] = [{"id": "f", "terms": ["funding"], "status": "unknown"}]
+        for line in (
+            "Total funding is still pending.\n",
+            "Total funding is to be confirmed.\n",
+            "Total funding is unavailable in the supplied files.\n",
+            "Total funding has not yet been decided.\n",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(ve.validate_artifact(line, trace), [])
+
+    def test_leaked_html_comment_workflow_banner_and_self_check_are_flagged(self):
+        text = "Clean copy.\n<!-- internal draft comment -->\n[Workflow: bla-bla-bla-workflow-v6]\nFinal artifact check: passed.\n"
+        found = codes(ve.validate_artifact(text, base_trace()))
+        self.assertIn("internal_note_placeholder", found)
+        self.assertIn("internal_note_process_note", found)
+
+    def test_table_separator_lines_do_not_trigger_claim_checks(self):
+        trace = base_trace()
+        trace["required_items"] = [{"id": "f", "terms": ["funding"], "status": "unknown"}]
+        text = "| Item | Status |\n|---|---|\n| Funding | Unknown |\n"
+        self.assertEqual(ve.validate_artifact(text, trace), [])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

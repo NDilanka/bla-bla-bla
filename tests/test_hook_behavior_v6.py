@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adversarial offline behavior probes for the v5 hook and shared context."""
+"""Adversarial offline behavior probes for the v6 hook and shared context."""
 import importlib.util
 import json
 import os
@@ -96,7 +96,7 @@ class HookBehaviorProbes(unittest.TestCase):
                     result = run_hook(prompt, cwd)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stderr, b"")
-                    self.assertLessEqual(len(result.stdout), 12000)
+                    self.assertLessEqual(len(result.stdout), 6000)
                     data = json.loads(result.stdout.decode("utf-8"))
                     output = data["hookSpecificOutput"]
                     self.assertEqual(output["hookEventName"], "UserPromptSubmit")
@@ -222,10 +222,10 @@ class HookBehaviorProbes(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             context = json.loads(result.stdout.decode("utf-8"))["hookSpecificOutput"]["additionalContext"]
             self.assertIn("Prompt-only mode is narrow", context)
-            self.assertIn("deliver the rewritten artifact, not a prompt", context)
+            self.assertIn("delivers the artifact, not a prompt", context)
             self.assertIn("return only a ready-to-use prompt", context)
             self.assertIn("do not do the underlying work", context)
-            self.assertIn("available local corpus for a local-only request", context)
+            self.assertIn("local corpus only", context)
             self.assertIn("required pre-work reference pass", context.lower())
 
 

@@ -81,7 +81,7 @@ class ChoiceRoutingTests(unittest.TestCase):
                 self.assertFalse(hook.should_route(prompt))
 
     def test_routed_output_carries_current_core(self):
-        self.assertIn("bla-bla-bla-workflow-v5.1", hook.build_output())
+        self.assertIn("bla-bla-bla-workflow-v6", hook.build_output())
 
 
 if __name__ == "__main__":
