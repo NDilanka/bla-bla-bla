@@ -24,7 +24,7 @@ _spec = importlib.util.spec_from_file_location("bla_bla_bla_prompt_hook_v6", HOO
 hook = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hook)
 
-EXPECTED_VERSION = "bla-bla-bla-workflow-v6"
+EXPECTED_VERSION = "bla-bla-bla-workflow-v9"
 V51_CORE_BYTES = 11817
 MAX_V6_CORE_BYTES = V51_CORE_BYTES // 2
 
@@ -154,10 +154,30 @@ class WorkflowContractTests(unittest.TestCase):
             "flag unresolved conflicts to the requester outside audience copy",
             "never silently picking one",
             "keep possibility, availability, and silence distinct from actual status",
-            "available on request", "neither booked nor not booked",
-            "listed availability is not assigned hours",
+            "an offer proves neither use nor non-use",
+            "capacity is not a commitment",
             "not stated in the sources", "every negative claim needs an opened source",
         ])
+
+    def test_attribution_boundaries(self):
+        require_terms(self, self.steps[3], "silence", ["where silent", "not stated in the sources"])
+        require_terms(self, self.steps[4], "support", [
+            "could the cited passage be true but my paraphrase false?",
+            "preserve scope and certainty", "never add a comparison, cause or qualifier",
+            "if it omits the actor, report the event without naming one",
+            "separate necessary deductions from attributed claims", "cite each part where supported",
+        ])
+
+    def test_concise_per_item_coverage(self):
+        require_terms(self, self.steps[3], "coverage", [
+            "before drafting, privately list each ask", "what remains unknown overall",
+        ])
+        require_terms(self, self.steps[4], "coverage", [
+            "locate each list item or justify exclusion privately",
+            "state relevant bans, absences and unknowns explicitly",
+        ])
+        self.assertLessEqual(len(self.core_text.encode("utf-8")), 5650)
+        self.assertLessEqual(len(self.core_text.split()), 769)
 
     def test_two_final_questions_repair_and_truthful_delivery(self):
         require_terms(self, self.steps[4], "step4", [

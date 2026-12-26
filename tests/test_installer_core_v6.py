@@ -81,8 +81,8 @@ class InstallerSharedCoreSyncTests(unittest.TestCase):
             "hook-context": ("hooks/bla-bla-bla-prompt.py", "SCOPE AND MODE", "SCOPE LATER"),
             "hook-version": (
                 "hooks/bla-bla-bla-prompt.py",
-                'WORKFLOW_VERSION = "bla-bla-bla-workflow-v6"',
                 'WORKFLOW_VERSION = "bla-bla-bla-workflow-v9"',
+                'WORKFLOW_VERSION = "bla-bla-bla-workflow-invalid"',
             ),
             "hook-hash": (
                 "hooks/bla-bla-bla-prompt.py",
